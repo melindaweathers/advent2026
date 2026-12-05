@@ -40,37 +40,32 @@ def cook_time(buttons)
   time
 end
 
-def obtainables_for_num(buttons, num)
-  obtainables = Hash.new
-  buttons.repeated_permutation(num).each do |buttons_test|
-    obtainables[cook_time(buttons_test)] = true
+def next_combos(nums, buttons)
+  combos = []
+  nums.each do |num|
+    buttons.each {|button| combos << [Button.new("num", num), button]}
   end
-  obtainables
+  combos
 end
 
-def find_obtainables(buttons)
+def possible_keys(buttons, n = nil)
   obtainables = {0 => true}
-  obtainables.merge!(obtainables_for_num(buttons, 1))
-  obtainables.merge!(obtainables_for_num(buttons, 2))
-  obtainables.merge!(obtainables_for_num(buttons, 3))
+  i = 0
+  loop do
+    new_obtainables = {}
+    next_combos(obtainables.keys, buttons).each do |buttons_test|
+      time = cook_time(buttons_test)
+      new_obtainables[time] = true unless obtainables[time]
+    end
+    obtainables.merge!(new_obtainables)
+    i += 1
+    break if (n && i >= n) || new_obtainables.length == 0
+  end
   obtainables.keys.sort
 end
 
-puts find_obtainables(parse_buttons("[9] [*9] [/2] [1->9] [oct] [bksp]")).sum
-puts find_obtainables(parse_buttons("[1->9] [*5] [/3] [2] [0->8] [*7] [bksp] [oct] [9]")).sum
+puts possible_keys(parse_buttons("[9] [*9] [/2] [1->9] [oct] [bksp]"), 3).sum
+puts possible_keys(parse_buttons("[1->9] [*5] [/3] [2] [0->8] [*7] [bksp] [oct] [9]"), 3).sum
 
-# def find_max_obtainables(buttons)
-#   obtainables = {0 => true}
-#   i = 1
-#   loop do
-#     new_obtainables = obtainables_for_num(buttons, i)
-#     puts new_obtainables.length
-#     exit if new_obtainables.length == 0
-#     obtainables.merge!(new_obtainables)
-#     i += 1
-#   end
-#   obtainables.keys.sort
-# end
-
-# puts find_max_obtainables(parse_buttons("[9] [*9] [/2] [1->9] [oct] [bksp]")).sum
-# puts find_obtainables(parse_buttons("[1->9] [*5] [/3] [2] [0->8] [*7] [bksp] [oct] [9]")).sum
+puts possible_keys(parse_buttons("[9] [*9] [/2] [1->9] [oct] [bksp]")).sum
+puts possible_keys(parse_buttons("[1->9] [*5] [/3] [2] [0->8] [*7] [bksp] [oct] [9]")).sum
