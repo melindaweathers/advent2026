@@ -109,7 +109,11 @@ puts part_one_print_time("input.txt")
 def next_open_dot(grid)
   0.upto(grid.length - 1) do |y|
     0.upto(grid.first.length - 1) do |x|
-      return [x, y] if grid[y][x] == "."
+      if grid[y][x] == "."
+        oks = ok_directions(grid, x, y)
+        requireds = required_directions(grid, x, y, oks)
+        return [x, y] if requireds.count(true) > 0
+      end
     end
   end
 end
@@ -119,23 +123,65 @@ def set_trace(grid, x, y, trace)
   (y == 0 ? [] : grid.slice(0..(y-1))) + [newrow] + grid.slice(y+1..-1)
 end
 
+def step(grid, x, y, dir)
+  if dir == "up"
+    [x, y-1]
+  elsif dir == "down"
+    [x, y+1]
+  elsif dir == "left"
+    [x-1,y]
+  elsif dir == "right"
+    [x+1,y]
+  end
+end
+
+def count_full_loop_size(grid)
+  count = 0
+  0.upto(grid.length - 1) do |y|
+    0.upto(grid.first.length - 1) do |x|
+      count += 1 if grid[y][x] != "#"
+    end
+  end
+  count
+end
+
+INVERSE_DIRS = {"down" => "up", "up" => "down", "left" => "right", "right" => "left"}
+DIRS = {"|" => ["up", "down"], "-" => ["left", "right"], "F" => ["down", "right"], "7" => ["down", "left"], "L" => ["up", "right"], "J" => ["up", "left"]}
+def creates_loop?(grid, x, y, full_loop_size)
+  visited = [[x, y]]
+  dir = DIRS[grid[y][x]].first
+  count = 1
+
+  loop do
+    x, y = step(grid, x, y, dir)
+    return true if visited.include?([x, y]) && visited.length < full_loop_size - 1
+    visited << [x, y]
+    break if visited.length == full_loop_size
+    return false if grid[y][x] == "."
+    dir = (DIRS[grid[y][x]] - [INVERSE_DIRS[dir]]).first
+  end
+  false
+end
+
 def close_the_loop(starting_grid)
+  full_loop_size = count_full_loop_size(starting_grid)
   frontier_grids = [starting_grid]
   grid = nil
 
   loop do
     grid = frontier_grids.shift
 
-    puts; puts
-    grid.each{|line| puts line.join(" ")}
-    puts; puts
+    # puts; puts
+    # grid.each{|line| puts line.join(" ")}
+    # puts; puts
 
     nextx, nexty = next_open_dot(grid)
     break unless nextx && nexty
 
     possibles = possible_traces(grid, nextx, nexty)
     possibles&.each do |possible|
-      frontier_grids << set_trace(grid, nextx, nexty, possible)
+      possible_grid = set_trace(grid, nextx, nexty, possible)
+      frontier_grids << possible_grid unless creates_loop?(possible_grid, nextx, nexty, full_loop_size)
     end
   end
   grid
@@ -146,8 +192,10 @@ def part_two_close_the_loop(filename)
   resolve_traces(grid)
   winner = close_the_loop(grid)
 
-  winner.each{|line| puts line.join(" ")}
+  # winner.each{|line| puts line.join(" ")}
   time_to_print(winner)
 end
 
 puts part_two_close_the_loop("input-test1.txt")
+puts part_two_close_the_loop("input-test3.txt")
+puts part_two_close_the_loop("input.txt")
