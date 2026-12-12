@@ -18,23 +18,54 @@ end
 
 PRINT_TIME = {"|" => 2, "-" => 3, "F" => 5, "7" => 7, "L" => 11, "J" => 13, "." => 0, "#" => 0}
 
-def determine_trace(grid, x, y)
-  return unless grid[y][x] == "."
+def ok_directions(grid, x, y)
   up = y > 0 && %w[F 7 | .].include?(grid[y-1][x])
   down = y < grid.length - 1 && %w[| L J .].include?(grid[y+1][x])
   left =  x > 0 && %w[- F L .].include?(grid[y][x-1])
   right = x < grid.first.length - 1 && %w[- 7 J .].include?(grid[y][x+1])
-  ok_count = [up, down, left, right].count(true)
+  [up, down, left, right]
+end
 
+def required_directions(grid, x, y, oks)
+  up, down, left, right = oks
   up_required = up && %w[F 7 |].include?(grid[y-1][x])
   down_required = down && %w[| L J].include?(grid[y+1][x])
-  left_required =  left && %w[- F L].include?(grid[y][x-1])
+  left_required = left && %w[- F L].include?(grid[y][x-1])
   right_required = right && %w[- 7 J].include?(grid[y][x+1])
-  required_count = [up_required, down_required, left_required, right_required].count(true)
+  [up_required, down_required, left_required, right_required]
+end
 
-  return if ok_count < 2
-  return trace_from_two(up, down, left, right) if ok_count == 2
-  return trace_from_two(up_required, down_required, left_required, right_required) if required_count == 2
+def determine_trace(grid, x, y)
+  possibles = possible_traces(grid, x, y)
+  return possibles.first if possibles&.length == 1
+end
+
+def possible_traces(grid, x, y)
+  return unless grid[y][x] == "."
+  oks = ok_directions(grid, x, y)
+  up, down, left, right = oks
+  return if oks.count(true) < 2
+
+  requireds = required_directions(grid, x, y, oks)
+  up_required, down_required, left_required, right_required = requireds
+  return if requireds.count(true) > 2
+
+  possibles = %w[| - F 7 L J]
+  # Remove any that are not "ok"
+  possibles.delete("|") unless up && down
+  possibles.delete("-") unless right && left
+  possibles.delete("F") unless right && down
+  possibles.delete("7") unless left && down
+  possibles.delete("L") unless right && up
+  possibles.delete("J") unless left && up
+
+  # Remove any that don't meet all requirements
+  possibles &= %w[- F L] if right_required
+  possibles &= %w[- 7 J] if left_required
+  possibles &= %w[| L J] if up_required
+  possibles &= %w[| 7 F] if down_required
+
+  possibles
 end
 
 def resolve_traces(grid)
@@ -53,10 +84,7 @@ def resolve_traces(grid)
   end
 end
 
-def print_time(filename)
-  grid = parse_file(filename)
-  resolve_traces(grid)
-  # grid.each{|line| puts line.join(" ")}
+def time_to_print(grid)
   time = 0
   0.upto(grid.length - 1) do |y|
     0.upto(grid.first.length - 1) do |x|
@@ -66,9 +94,60 @@ def print_time(filename)
   time
 end
 
-puts print_time("input-test1.txt")
-puts print_time("input-test2.txt")
-puts print_time("input-test3.txt")
-puts print_time("input.txt")
+def part_one_print_time(filename)
+  grid = parse_file(filename)
+  resolve_traces(grid)
+  # grid.each{|line| puts line.join(" ")}
+  time_to_print(grid)
+end
 
+puts part_one_print_time("input-test1.txt")
+puts part_one_print_time("input-test2.txt")
+puts part_one_print_time("input-test3.txt")
+puts part_one_print_time("input.txt")
 
+def next_open_dot(grid)
+  0.upto(grid.length - 1) do |y|
+    0.upto(grid.first.length - 1) do |x|
+      return [x, y] if grid[y][x] == "."
+    end
+  end
+end
+
+def set_trace(grid, x, y, trace)
+  newrow = (x == 0 ? [] : grid[y].slice(0..(x-1))) + [trace] + grid[y].slice((x+1)..-1)
+  (y == 0 ? [] : grid.slice(0..(y-1))) + [newrow] + grid.slice(y+1..-1)
+end
+
+def close_the_loop(starting_grid)
+  frontier_grids = [starting_grid]
+  grid = nil
+
+  loop do
+    grid = frontier_grids.shift
+
+    puts; puts
+    grid.each{|line| puts line.join(" ")}
+    puts; puts
+
+    nextx, nexty = next_open_dot(grid)
+    break unless nextx && nexty
+
+    possibles = possible_traces(grid, nextx, nexty)
+    possibles&.each do |possible|
+      frontier_grids << set_trace(grid, nextx, nexty, possible)
+    end
+  end
+  grid
+end
+
+def part_two_close_the_loop(filename)
+  grid = parse_file(filename)
+  resolve_traces(grid)
+  winner = close_the_loop(grid)
+
+  winner.each{|line| puts line.join(" ")}
+  time_to_print(winner)
+end
+
+puts part_two_close_the_loop("input-test1.txt")
