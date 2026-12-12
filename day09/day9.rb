@@ -109,11 +109,7 @@ puts part_one_print_time("input.txt")
 def next_open_dot(grid)
   0.upto(grid.length - 1) do |y|
     0.upto(grid.first.length - 1) do |x|
-      if grid[y][x] == "."
-        oks = ok_directions(grid, x, y)
-        requireds = required_directions(grid, x, y, oks)
-        return [x, y] if requireds.count(true) > 0
-      end
+      return [x, y] if grid[y][x] == "."
     end
   end
 end
@@ -148,14 +144,13 @@ end
 INVERSE_DIRS = {"down" => "up", "up" => "down", "left" => "right", "right" => "left"}
 DIRS = {"|" => ["up", "down"], "-" => ["left", "right"], "F" => ["down", "right"], "7" => ["down", "left"], "L" => ["up", "right"], "J" => ["up", "left"]}
 def creates_loop?(grid, x, y, full_loop_size)
-  visited = [[x, y]]
+  visited = {[x, y] => true}
   dir = DIRS[grid[y][x]].first
-  count = 1
 
   loop do
     x, y = step(grid, x, y, dir)
-    return true if visited.include?([x, y]) && visited.length < full_loop_size - 1
-    visited << [x, y]
+    return true if visited[[x, y]] && visited.length < full_loop_size - 1
+    visited[[x, y]] = true
     break if visited.length == full_loop_size
     return false if grid[y][x] == "."
     dir = (DIRS[grid[y][x]] - [INVERSE_DIRS[dir]]).first
@@ -183,6 +178,7 @@ def close_the_loop(starting_grid)
       possible_grid = set_trace(grid, nextx, nexty, possible)
       frontier_grids << possible_grid unless creates_loop?(possible_grid, nextx, nexty, full_loop_size)
     end
+    # puts frontier_grids.count
   end
   grid
 end
