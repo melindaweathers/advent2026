@@ -62,60 +62,84 @@ def enhance_map(map)
   end
 end
 
-def resolve_key(key, map, visited = [])
-  locations = map[key]
-  puts "UNKOWN KEY #{key}" unless locations
-  specified = locations.select{|loc| [loc.x, loc.y] if loc.x}.first
-  return [specified.x, specified.y] if specified
-  return nil if visited.include?(key)
-  visited << key
-  
-  locations.each do |location|
-    if location.op == "offset"
-      x, y = resolve_key(location.from_key, map, visited)
-      if x && y
-        newx = x + location.offset_x
-        newy = y + location.offset_y
-      end
-    elsif location.op == "between"
-      fromx, fromy = resolve_key(location.from_key, map, visited)
-      tox, toy = resolve_key(location.to_key, map, visited)
-      if fromx && fromy && tox && toy
-        newx = (tox - fromx)/2 + fromx
-        newy = (toy - fromy)/2 + fromy
-      end
-    elsif location.op == "between_lower"
-      fromx, fromy = resolve_key(location.from_key, map, visited)
-      tox, toy = resolve_key(location.to_key, map, visited)
-      if fromx && fromy && tox && toy
-        newx = 2*fromx - tox
-        newy = 2*fromy - toy
-      end
-    elsif location.op == "between_higher"
-      fromx, fromy = resolve_key(location.from_key, map, visited)
-      tox, toy = resolve_key(location.to_key, map, visited)
-      if fromx && fromy && tox && toy
-        newx = 2*tox - fromx
-        newy = 2*toy - fromy
-      end
+def already_found(key, map)
+  found = map[key].select{|loc| loc.x && loc.y }.first
+  [found.x, found.y] if found
+end
+
+def unsolved_keys(map, location)
+  unsolved = []
+  if location.from_key
+    unsolved << location.from_key unless already_found(location.from_key, map)
+  end
+  if location.to_key
+    unsolved << location.to_key unless already_found(location.to_key, map)
+  end
+  unsolved
+end
+
+def lookup_val(map, location)
+  return [location.x, location.y] if location.x && location.y
+  newx = newy = nil
+
+  fromx, fromy = already_found(location.from_key, map)
+  tox, toy = already_found(location.to_key, map) if location.to_key
+
+  if location.op == "offset"
+    if fromx && fromy
+      newx = fromx + location.offset_x
+      newy = fromy + location.offset_y
     end
-    if newx
-      map[key].first.x = newx
-      map[key].first.y = newy
-      puts "#{key}: #{newx}, #{newy}"
-      return [newx, newy]
+  elsif location.op == "between"
+    if fromx && fromy && tox && toy
+      newx = (tox - fromx)/2 + fromx
+      newy = (toy - fromy)/2 + fromy
+    end
+  elsif location.op == "between_lower"
+    if fromx && fromy && tox && toy
+      newx = 2*fromx - tox
+      newy = 2*fromy - toy
+    end
+  elsif location.op == "between_higher"
+    if fromx && fromy && tox && toy
+      newx = 2*tox - fromx
+      newy = 2*toy - fromy
     end
   end
+  [newx, newy]
+end
+
+def resolve_original_key(original_key, map, visited = [])
+  unsolved_stack = [original_key]
+
+  loop do 
+    key = unsolved_stack.pop
+
+    next if already_found(key, map)
+    map[key].each do |location|
+      unsolved = unsolved_keys(map, location) 
+      if unsolved.length > 0
+        ([key] + unsolved).each do |k|
+          unsolved_stack << k if !unsolved_stack.include?(k)
+        end
+      else
+        x, y = lookup_val(map, location)
+        puts "Found #{key} - #{x},#{y}"
+        map[key].first.x = x 
+        map[key].first.y = y 
+      end
+    end
+
+    puts unsolved_stack.join(" ")
+    break if unsolved_stack.length == 0
+  end
+  already_found(original_key, map)
 end
 
 def find_shovel(filename, key="SHOVEL")
   map = parse_file(filename)
   enhance_map(map) # for part 2
-  x = y = nil
-  loop do
-    x, y = resolve_key(key, map)
-    break if x
-  end
+  x, y = resolve_original_key(key, map)
   
   puts "#{x},#{y}"
 end
