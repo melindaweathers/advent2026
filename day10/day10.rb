@@ -1,6 +1,6 @@
 
 
-INF = 100000000
+INF = 1000000000000
 DIRS = [[-1,0],[1,0],[0,-1],[0,1]]
 
 def parse_maps(filename)
@@ -38,22 +38,29 @@ def unvisited_neighbor_keys(key, unvisited)
   neighbors
 end
 
-def shortest_path(subregion)
-  goal_key = subregion.select{|k, v| v == "S"}.keys.first
+def path_distances(subregion)
   start_key = subregion.select{|k, v| v == "@"}.keys.first
-  distances = {start_key => 0, goal_key => INF}
+  goal_key = subregion.select{|k, v| v == "S"}.keys.first
+  distances = {start_key => INF, goal_key => 0}
   subregion.select{|k, v| v == "."}.keys.each{|key| distances[key] = INF}
   unvisited = Set.new(distances.keys)
 
   loop do
     current_key = closest_unvisited_key(unvisited, distances)
-    return distances[current_key] if current_key == goal_key
+    break unless current_key
     unvisited_neighbor_keys(current_key, unvisited).each do |key|
       new_distance = distances[current_key] + 1
       distances[key] = [new_distance, distances[key]].min
     end
     unvisited.delete(current_key)
   end
+  distances
+end
+
+def shortest_path(subregion)
+  distances = path_distances(subregion)
+  goal_key = subregion.select{|k, v| v == "@"}.keys.first
+  distances[goal_key]
 end
 
 def subregions(region)
@@ -91,24 +98,34 @@ def unvisited_broadcast_neighbors(key, unvisited, distances, subregions)
   neighbors = []
   DIRS.each do |x, y|
     potential_key = key.each_slice(2).zip(subregions).map{|slice_key, sub| dir_step(slice_key, sub, x, y)}.inject(&:+)
-    neighbors << potential_key if unvisited.include?(potential_key) || distances[potential_key].nil?
+    neighbors << potential_key # if unvisited.include?(potential_key) || distances[potential_key].nil?
   end
+  neighbors.delete(key)
   neighbors
 end
 
 def shortest_broadcast_path(subregions)
+  all_region_distances = subregions.map{|sub| path_distances(sub)}
   start_key = subregions.map{|sub| sub.select{|k, v| v == "@"}.keys.first}.inject(&:+)
   goal_key = subregions.map{|sub| sub.select{|k, v| v == "S"}.keys.first}.inject(&:+)
   distances = {start_key => 0, goal_key => INF}
+  f_distances = {start_key => 0, goal_key => INF}
   unvisited = Set.new([start_key, goal_key])
 
   loop do
-    current_key = closest_unvisited_key(unvisited, distances)
+    current_key = closest_unvisited_key(unvisited, f_distances)
     return distances[current_key] if current_key == goal_key
     unvisited_broadcast_neighbors(current_key, unvisited, distances, subregions).each do |key|
       new_distance = distances[current_key] + 1
       unvisited << key unless distances[key]
-      distances[key] = [new_distance, (distances[key] || INF)].min
+      if new_distance < (distances[key] || INF)
+        distances[key] = new_distance
+        h_lengths = key.each_slice(2).zip(all_region_distances).map{|k, dist| dist[k]}
+        # heuristic = h_lengths.sum
+        # heuristic = (h_lengths.sum * 1.0)/h_lengths.length
+        heuristic = h_lengths.max
+        f_distances[key] = new_distance + heuristic
+      end
     end
     unvisited.delete(current_key)
   end
