@@ -2,7 +2,6 @@
 
 INF = 100000000
 DIRS = [[-1,0],[1,0],[0,-1],[0,1]]
-Node = Struct.new(:key, :visited, :distance)
 
 def parse_maps(filename)
   region_strs = IO.read(filename).split("\n\n")
@@ -18,16 +17,16 @@ def parse_maps(filename)
   end
 end
 
-def closest_unvisited_node(unvisited, distances)
+def closest_unvisited_key(unvisited, distances)
   closest_key = nil
   closest_dist = INF
   unvisited.each do |key|
-    if distances[key].distance < closest_dist
+    if distances[key] < closest_dist
       closest_key = key
-      closest_dist = distances[key].distance
+      closest_dist = distances[key]
     end
   end
-  distances[closest_key]
+  closest_key
 end
 
 def unvisited_neighbor_keys(key, unvisited)
@@ -42,19 +41,18 @@ end
 def shortest_path(subregion)
   goal_key = subregion.select{|k, v| v == "S"}.keys.first
   start_key = subregion.select{|k, v| v == "@"}.keys.first
-  distances = {start_key => Node.new(start_key, false, 0), goal_key => Node.new(goal_key, false, INF)}
-  subregion.select{|k, v| v == "."}.keys.each{|key| distances[key] = Node.new(key, false, INF)}
+  distances = {start_key => 0, goal_key => INF}
+  subregion.select{|k, v| v == "."}.keys.each{|key| distances[key] = INF}
   unvisited = Set.new(distances.keys)
 
   loop do
-    current_node = closest_unvisited_node(unvisited, distances)
-    return current_node.distance if current_node.key == goal_key
-    unvisited_neighbor_keys(current_node.key, unvisited).each do |key|
-      new_distance = current_node.distance + 1
-      distances[key].distance = [new_distance, distances[key].distance].min
+    current_key = closest_unvisited_key(unvisited, distances)
+    return distances[current_key] if current_key == goal_key
+    unvisited_neighbor_keys(current_key, unvisited).each do |key|
+      new_distance = distances[current_key] + 1
+      distances[key] = [new_distance, distances[key]].min
     end
-    distances[current_node.key].visited = true
-    unvisited.delete(current_node.key)
+    unvisited.delete(current_key)
   end
 end
 
