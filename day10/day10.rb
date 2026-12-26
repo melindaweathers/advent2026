@@ -78,3 +78,52 @@ end
 
 puts moves_for_all_regions("input-test.txt")
 puts moves_for_all_regions("input.txt")
+
+# ==================
+# PART TWO
+# ==================
+def dir_step(key, subregion, x, y)
+  new_key = [x + key[0], y + key[1]]
+  subregion[new_key] == "#" ? key : new_key
+end
+
+def unvisited_broadcast_neighbors(key, unvisited, distances, subregions)
+  neighbors = []
+  DIRS.each do |x, y|
+    potential_key = key.each_slice(2).zip(subregions).map{|slice_key, sub| dir_step(slice_key, sub, x, y)}.inject(&:+)
+    neighbors << potential_key if unvisited.include?(potential_key) || distances[potential_key].nil?
+  end
+  neighbors
+end
+
+def shortest_broadcast_path(subregions)
+  start_key = subregions.map{|sub| sub.select{|k, v| v == "@"}.keys.first}.inject(&:+)
+  goal_key = subregions.map{|sub| sub.select{|k, v| v == "S"}.keys.first}.inject(&:+)
+  distances = {start_key => 0, goal_key => INF}
+  unvisited = Set.new([start_key, goal_key])
+
+  loop do
+    current_key = closest_unvisited_key(unvisited, distances)
+    return distances[current_key] if current_key == goal_key
+    unvisited_broadcast_neighbors(current_key, unvisited, distances, subregions).each do |key|
+      new_distance = distances[current_key] + 1
+      unvisited << key unless distances[key]
+      distances[key] = [new_distance, (distances[key] || INF)].min
+    end
+    unvisited.delete(current_key)
+  end
+end
+
+def broadcast_moves_for_region(region)
+  moves = shortest_broadcast_path(subregions(region))
+  puts "finishing single region with #{moves} moves"
+  moves
+end
+
+def broadcast_moves_for_all_regions(filename)
+  regions = parse_maps(filename)
+  regions.map{|region| broadcast_moves_for_region(region)}.inject(&:*)
+end
+
+puts broadcast_moves_for_all_regions("input-test.txt")
+puts broadcast_moves_for_all_regions("input.txt")
