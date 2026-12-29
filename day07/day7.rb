@@ -1,4 +1,12 @@
-Location = Struct.new(:key, :op, :x, :y, :from_key, :to_key, :offset_x, :offset_y)
+Location = Struct.new(:key, :op, :x, :y, :from_key, :to_key, :offset_x, :offset_y) do
+  def to_s
+    if x
+      "#{key}-#{op} at #{x},#{y}"
+    else
+      "#{key}-#{op} #{[from_key, to_key].compact.join(",")}"
+    end
+  end
+end
 
 def parse_file(filename)
   map = Hash.new { |hash, key| hash[key] = [] }
@@ -106,45 +114,91 @@ def lookup_val(map, location)
       newy = 2*toy - fromy
     end
   end
-  [newx, newy]
+  [newx, newy] if newx && newy
 end
 
-def resolve_original_key(original_key, map, visited = [])
-  unsolved_stack = [original_key]
+# def resolve_original_key(original_key, map, visited = [])
+#   unsolved_stack = [original_key]
+#   i = 0
 
-  loop do 
-    key = unsolved_stack.pop
+#   loop do 
+#     key = unsolved_stack.pop
 
-    next if already_found(key, map)
-    map[key].each do |location|
-      unsolved = unsolved_keys(map, location) 
-      if unsolved.length > 0
-        ([key] + unsolved).each do |k|
-          unsolved_stack << k if !unsolved_stack.include?(k)
-        end
-      else
-        x, y = lookup_val(map, location)
-        puts "Found #{key} - #{x},#{y}"
-        map[key].first.x = x 
-        map[key].first.y = y 
-      end
-    end
+#     next if already_found(key, map)
 
-    puts unsolved_stack.join(" ")
-    break if unsolved_stack.length == 0
-  end
-  already_found(original_key, map)
-end
+#     if map[key].length > 1
+#       puts "MULTIPLE KEYS for #{key}"
+#       map[key].each{|loc| puts loc.to_s}
+#     end
 
-def find_shovel(filename, key="SHOVEL")
-  map = parse_file(filename)
-  enhance_map(map) # for part 2
-  x, y = resolve_original_key(key, map)
+#     map[key].each do |location|
+#       puts location
+#       unsolved = unsolved_keys(map, location) 
+#       if unsolved.length > 0
+#         ([key] + unsolved).each do |k|
+#           unsolved_stack << k if !unsolved_stack.include?(k)
+#         end
+#       else
+#         x, y = lookup_val(map, location)
+#         puts "Found #{key} - #{x},#{y}"
+#         map[key].first.x = x 
+#         map[key].first.y = y 
+#       end
+#     end
+
+#     puts unsolved_stack.join(" ")
+#     break if unsolved_stack.length == 0
+#     i += 1
+#     break if i > 20
+#   end
+#   already_found(original_key, map)
+# end
+
+# def find_shovel(filename, key="SHOVEL")
+#   map = parse_file(filename)
+#   enhance_map(map) # for part 2
+#   x, y = resolve_original_key(key, map)
   
-  puts "#{x},#{y}"
-end
+#   puts "#{x},#{y}"
+# end
 
 # find_shovel("input-test.txt")
 # find_shovel("input.txt")
 
-find_shovel("input.txt", "X")
+def solve_all_keys(filename)
+  map = parse_file(filename)
+  enhance_map(map)
+  known_keys = {}
+  loop do
+    solved_any = false
+    map.each do |key, locations|
+      next if known_keys[key]
+      locations.each do |location|
+        if unsolved_keys(map, location).length == 0
+          x, y = lookup_val(map, location)
+          puts "Found #{key} - #{x},#{y}"
+          known_keys[key] = true
+          map[key].first.x = x 
+          map[key].first.y = y 
+          solved_any = true
+        end
+      end
+    end
+    if !solved_any
+      puts "Found #{known_keys.length} of #{map.length}"
+      i = 0
+      map.each do |key, locations|
+        next if known_keys[key]
+        i += 1
+        puts "UNSOLVED KEY: #{key}"
+        locations.each do |location|
+          puts location
+        end
+        # break if i > 100
+      end
+      break
+    end
+  end
+end
+# solve_all_keys("input-test.txt")
+solve_all_keys("input.txt")
