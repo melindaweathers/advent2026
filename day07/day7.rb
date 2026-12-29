@@ -2,6 +2,8 @@ Location = Struct.new(:key, :op, :x, :y, :from_key, :to_key, :offset_x, :offset_
   def to_s
     if x
       "#{key}-#{op} at #{x},#{y}"
+    elsif op == "offset"
+      "#{key}-offset #{from_key} by #{offset_x},#{offset_y}"
     else
       "#{key}-#{op} #{[from_key, to_key].compact.join(",")}"
     end
@@ -188,7 +190,6 @@ end
 def find_dups(map, key)
   locations = map[key]
   betweens = locations.select{|loc| loc.op == "between"}
-  return unless betweens.length > 1
 
   # Resolves this case
   # BSDPT is between MMVHNT and WCMBT
@@ -196,18 +197,51 @@ def find_dups(map, key)
   betweens.combination(2).each do |l1, l2|
     next if l1.from_key == l2.from_key && l1.to_key == l2.to_key
     if l1.from_key == l2.from_key
-      # puts "find_dups #{l1.from_key}, #{l1.to_key}, #{l2.from_key}, #{l2.to_key}"
       return [l1.to_key, l2.to_key]
     elsif l1.to_key == l2.to_key
-      # puts "find_dups #{l1.from_key}, #{l1.to_key}, #{l2.from_key}, #{l2.to_key}"
+      return [l1.from_key, l2.from_key]
+    # BSDPT is between WCMBT and MMVHNT
+    # BSDPT is between HCBJTH and WCMBT
+    elsif l1.from_key == l2.to_key
+      return [l1.to_key, l2.from_key]
+    elsif l1.to_key == l2.from_key
+      return [l1.from_key, l2.to_key]
+    end
+  end
+
+  # Resolves this case
+  # JGCFP-offset KSRMC by -32,64
+  # JGCFP-offset RH by -32,64
+  offsets = locations.select{|loc| loc.op == "offset"}
+  offsets.combination(2).each do |l1, l2|
+    next if l1.from_key == l2.from_key
+    if l1.offset_x == l2.offset_x && l1.offset_y == l2.offset_y
       return [l1.from_key, l2.from_key]
     end
   end
+
   nil
 end
 
+def find_same_offsets(locmap)
+  offsets = {}
+  # MPBKVD is between WP and WS
+  # FMTVR is between WS and WP
+  locmap.each do |key, locations|
+    locations.select{|loc| loc.op == "offset"}.each do |loc|
+      offset_key = [loc.offset_x, loc.offset_y]
+      if offsets[offset_key] && offsets[offset_key] != key
+        puts "FOUND SAME OFFSETS: #{key}, #{offsets[offset_key]}"
+        return [[key, offsets[offset_key]]]
+      else
+        offsets[offset_key] = key
+      end
+    end
+  end
+  []
+end
+
 def find_same_betweens(locmap)
-  dups = []
   betweens = {}
   # MPBKVD is between WP and WS
   # FMTVR is between WS and WP
@@ -231,6 +265,7 @@ def scan_for_dups(map)
     dups << find_dups(map, key)
   end
   dups += find_same_betweens(map)
+  dups += find_same_offsets(map)
   dups.compact
 end
 
@@ -260,10 +295,10 @@ def solve_all_keys(filename)
       dups.each { |dup| reduce_dup(locmap, dup) }
     end
     if !solved_any
-      puts "Found #{known_keys.length} of #{locmap.length}"
+      puts "--- UNSOLVED ---"
       i = 0
       locmap.each do |key, locations|
-        next if known_keys[key]
+        next if known_keys[key] || locations.count <= 1
         i += 1
         puts "UNSOLVED KEY: #{key}"
         locations.each do |location|
@@ -271,6 +306,7 @@ def solve_all_keys(filename)
         end
         # break if i > 10
       end
+      puts "Found #{known_keys.length} of #{locmap.length}"
       break
     end
   end
