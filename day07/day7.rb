@@ -9,7 +9,7 @@ Location = Struct.new(:key, :op, :x, :y, :from_key, :to_key, :offset_x, :offset_
 end
 
 def parse_file(filename)
-  map = Hash.new { |hash, key| hash[key] = [] }
+  locmap = Hash.new { |hash, key| hash[key] = [] }
   IO.readlines(filename).each do |line|
     words = line.chomp.split(" ")
     key = words[0]
@@ -25,9 +25,9 @@ def parse_file(filename)
       x, y = words[2].split(",").map(&:to_i)
       Location.new(key:, op: "offset", from_key: words[4], offset_x: x, offset_y: y)
     end
-    map[key] << location
+    locmap[key] << location
   end
-  map
+  locmap
 end
 
 # Enhance for part 2
@@ -70,8 +70,8 @@ def enhance_map(map)
   end
 end
 
-def already_found(key, map)
-  found = map[key].select{|loc| loc.x && loc.y }.first
+def already_found(key, locmap)
+  found = locmap[key].select{|loc| loc.x && loc.y }.first
   [found.x, found.y] if found
 end
 
@@ -165,36 +165,111 @@ end
 # find_shovel("input-test.txt")
 # find_shovel("input.txt")
 
+def reduce_dup(map, dup)
+  from, to = dup
+  raise "missing from or to: from - #{from}, to - #{to}" if !from || !to
+  puts "DUPLICATES! Replacing #{from} with #{to}"
+  map.keys.each do |key|
+    map[key] = map[key].map do |loc|
+      loc.from_key = to if loc.from_key == from
+      loc.to_key = to if loc.to_key == from
+      if loc.from_key && loc.to_key
+        loc.from_key, loc.to_key = [loc.from_key, loc.to_key].sort
+      end
+      loc
+    end.uniq
+  end
+  map[to] = (map[from].map{|loc| loc.key = to; loc} + map[to]).uniq
+  # map.except(:from)
+  # map[from] = []
+  map.delete(from)
+end
+
+def find_dups(map, key)
+  locations = map[key]
+  betweens = locations.select{|loc| loc.op == "between"}
+  return unless betweens.length > 1
+
+  # Resolves this case
+  # BSDPT is between MMVHNT and WCMBT
+  # BSDPT is between HCBJTH and WCMBT
+  betweens.combination(2).each do |l1, l2|
+    next if l1.from_key == l2.from_key && l1.to_key == l2.to_key
+    if l1.from_key == l2.from_key
+      # puts "find_dups #{l1.from_key}, #{l1.to_key}, #{l2.from_key}, #{l2.to_key}"
+      return [l1.to_key, l2.to_key]
+    elsif l1.to_key == l2.to_key
+      # puts "find_dups #{l1.from_key}, #{l1.to_key}, #{l2.from_key}, #{l2.to_key}"
+      return [l1.from_key, l2.from_key]
+    end
+  end
+  nil
+end
+
+def find_same_betweens(locmap)
+  dups = []
+  betweens = {}
+  # MPBKVD is between WP and WS
+  # FMTVR is between WS and WP
+  locmap.each do |key, locations|
+    locations.select{|loc| loc.op == "between"}.each do |loc|
+      between_key = [loc.from_key, loc.to_key].sort
+      if betweens[between_key] && betweens[between_key] != key
+        puts "FOUND SAME BETWEENS: #{key}, #{betweens[between_key]}"
+        return [[key, betweens[between_key]]]
+      else
+        betweens[between_key] = key
+      end
+    end
+  end
+  []
+end
+
+def scan_for_dups(map)
+  dups = []
+  map.keys.each do |key|
+    dups << find_dups(map, key)
+  end
+  dups += find_same_betweens(map)
+  dups.compact
+end
+
 def solve_all_keys(filename)
-  map = parse_file(filename)
-  enhance_map(map)
+  locmap = parse_file(filename)
+  enhance_map(locmap)
   known_keys = {}
   loop do
     solved_any = false
-    map.each do |key, locations|
+    dups = []
+    locmap.each do |key, locations|
       next if known_keys[key]
       locations.each do |location|
-        if unsolved_keys(map, location).length == 0
-          x, y = lookup_val(map, location)
+        if unsolved_keys(locmap, location).length == 0
+          x, y = lookup_val(locmap, location)
           puts "Found #{key} - #{x},#{y}"
           known_keys[key] = true
-          map[key].first.x = x 
-          map[key].first.y = y 
+          locmap[key].first.x = x 
+          locmap[key].first.y = y 
           solved_any = true
         end
       end
     end
+    dups = scan_for_dups(locmap)
+    if dups.length > 0
+      solved_any = true
+      dups.each { |dup| reduce_dup(locmap, dup) }
+    end
     if !solved_any
-      puts "Found #{known_keys.length} of #{map.length}"
+      puts "Found #{known_keys.length} of #{locmap.length}"
       i = 0
-      map.each do |key, locations|
+      locmap.each do |key, locations|
         next if known_keys[key]
         i += 1
         puts "UNSOLVED KEY: #{key}"
         locations.each do |location|
           puts location
         end
-        # break if i > 100
+        # break if i > 10
       end
       break
     end
