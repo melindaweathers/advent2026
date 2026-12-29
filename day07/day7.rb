@@ -248,6 +248,11 @@ def find_same_betweens(locmap)
   locmap.each do |key, locations|
     locations.select{|loc| loc.op == "between"}.each do |loc|
       between_key = [loc.from_key, loc.to_key].sort
+      # MMGJ-between TVNMD,TVNMD
+      if loc.from_key == loc.to_key && loc.from_key != loc.key
+        puts "FOUND BETWEEN SAME THING: #{loc}"
+        return [[key, loc.from_key]]
+      end
       if betweens[between_key] && betweens[between_key] != key
         puts "FOUND SAME BETWEENS: #{key}, #{betweens[between_key]}"
         return [[key, betweens[between_key]]]
