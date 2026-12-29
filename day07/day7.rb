@@ -3,7 +3,7 @@ Location = Struct.new(:key, :op, :x, :y, :from_key, :to_key, :offset_x, :offset_
     if x
       "#{key}-#{op} at #{x},#{y}"
     elsif op == "offset"
-      "#{key}-offset #{from_key} by #{offset_x},#{offset_y}"
+      "#{key} is #{offset_x},#{offset_y} from #{from_key}"
     else
       "#{key}-#{op} #{[from_key, to_key].compact.join(",")}"
     end
@@ -119,60 +119,12 @@ def lookup_val(map, location)
   [newx, newy] if newx && newy
 end
 
-# def resolve_original_key(original_key, map, visited = [])
-#   unsolved_stack = [original_key]
-#   i = 0
-
-#   loop do 
-#     key = unsolved_stack.pop
-
-#     next if already_found(key, map)
-
-#     if map[key].length > 1
-#       puts "MULTIPLE KEYS for #{key}"
-#       map[key].each{|loc| puts loc.to_s}
-#     end
-
-#     map[key].each do |location|
-#       puts location
-#       unsolved = unsolved_keys(map, location) 
-#       if unsolved.length > 0
-#         ([key] + unsolved).each do |k|
-#           unsolved_stack << k if !unsolved_stack.include?(k)
-#         end
-#       else
-#         x, y = lookup_val(map, location)
-#         puts "Found #{key} - #{x},#{y}"
-#         map[key].first.x = x 
-#         map[key].first.y = y 
-#       end
-#     end
-
-#     puts unsolved_stack.join(" ")
-#     break if unsolved_stack.length == 0
-#     i += 1
-#     break if i > 20
-#   end
-#   already_found(original_key, map)
-# end
-
-# def find_shovel(filename, key="SHOVEL")
-#   map = parse_file(filename)
-#   enhance_map(map) # for part 2
-#   x, y = resolve_original_key(key, map)
-  
-#   puts "#{x},#{y}"
-# end
-
-# find_shovel("input-test.txt")
-# find_shovel("input.txt")
-
-def reduce_dup(map, dup)
+def reduce_dup(locmap, dup)
   from, to = dup
   raise "missing from or to: from - #{from}, to - #{to}" if !from || !to
   puts "DUPLICATES! Replacing #{from} with #{to}"
-  map.keys.each do |key|
-    map[key] = map[key].map do |loc|
+  locmap.keys.each do |key|
+    locmap[key] = locmap[key].map do |loc|
       loc.from_key = to if loc.from_key == from
       loc.to_key = to if loc.to_key == from
       if loc.from_key && loc.to_key
@@ -181,10 +133,17 @@ def reduce_dup(map, dup)
       loc
     end.uniq
   end
-  map[to] = (map[from].map{|loc| loc.key = to; loc} + map[to]).uniq
-  # map.except(:from)
-  # map[from] = []
-  map.delete(from)
+  locmap[to] = (locmap[from].map{|loc| loc.key = to; loc} + locmap[to]).uniq
+
+  # HJN-between HJN,HJN
+  locmap[to] = locmap[to].map do |loc|
+    if loc.key == loc.from_key && loc.from_key == loc.to_key && loc.op.start_with?("between")
+      nil
+    else
+      loc
+    end
+  end.compact
+  locmap.delete(from)
 end
 
 def find_dups(map, key)
@@ -224,12 +183,12 @@ def find_dups(map, key)
 end
 
 def find_same_offsets(locmap)
-  offsets = {}
-  # MPBKVD is between WP and WS
-  # FMTVR is between WS and WP
   locmap.each do |key, locations|
+    offsets = {}
     locations.select{|loc| loc.op == "offset"}.each do |loc|
       offset_key = [loc.offset_x, loc.offset_y]
+      # AA is +1,+1 from BB
+      # AA is +1,+1 from DD
       if offsets[offset_key] && offsets[offset_key] != key
         puts "FOUND SAME OFFSETS: #{key}, #{offsets[offset_key]}"
         return [[key, offsets[offset_key]]]
@@ -274,6 +233,65 @@ def scan_for_dups(map)
   dups.compact
 end
 
+def enhance_single_offsets(locmap)
+  found = false
+  # find offsets from offsets
+  # VG-offset JPQMP by -314,29
+  # JPQMP-offset Z by 131,-297
+  locmap.each do |key, locations|
+    offsets = locations.select{|loc| loc.op == "offset" && !loc.x}
+    offsets.each do |loc|
+      locmap[loc.from_key].each do |offset_loc|
+        if offset_loc.op == "offset" && offset_loc.from_key != key
+          x = loc.offset_x + offset_loc.offset_x
+          y = loc.offset_y + offset_loc.offset_y
+          offset = Location.new(key:, op: "offset", from_key: offset_loc.from_key, offset_x: x, offset_y: y)
+          rev_offset = Location.new(key: offset_loc.from_key, op: "offset", from_key: key, offset_x: -1*x, offset_y: -1*y)
+          if !locmap[key].include?(offset)
+            found = true
+            puts "Adding offset: #{offset}"
+            locmap[key] << offset
+          end
+          if !locmap[offset_loc.from_key].include?(rev_offset)
+            found = true
+            locmap[offset_loc.from_key] << rev_offset
+          end
+        end
+      end
+    end
+  end
+  found
+end
+
+def enhance_offsets(locmap, known_keys)
+  found = false
+  # find multi-offsets
+  # VG-offset JPQMP by -314,29
+  # VG-offset JHVRTK by 131,-297
+  locmap.each do |key, locations|
+    next if known_keys[key] || locations.count <= 1
+    offsets = locations.select{|loc| loc.op == "offset" && !loc.x}
+    offsets.combination(2).each do |l1, l2|
+      next if l1.from_key == l2.from_key || l1.from_key == key || l2.from_key == key
+      x = l2.offset_x - l1.offset_x
+      y = l2.offset_y - l1.offset_y
+      offset = Location.new(key: l1.from_key, op: "offset", from_key: l2.from_key, offset_x: x, offset_y: y)
+      rev_offset = Location.new(key: l2.from_key, op: "offset", from_key: l1.from_key, offset_x: -1*x, offset_y: -1*y)
+      if !locmap[l1.from_key].include?(offset)
+        found = true
+        # puts "Adding offset: #{offset} for #{l1.from_key} based on #{l1} and #{l2}"
+        locmap[l1.from_key] << offset
+      end
+      if !locmap[l2.from_key].include?(rev_offset)
+        found = true
+        # puts "Adding offset: #{rev_offset} for #{l2.from_key} based on #{l1} and #{l2}"
+        locmap[l2.from_key] << rev_offset
+      end
+    end
+  end
+  found
+end
+
 def solve_all_keys(filename)
   locmap = parse_file(filename)
   enhance_map(locmap)
@@ -286,7 +304,7 @@ def solve_all_keys(filename)
       locations.each do |location|
         if unsolved_keys(locmap, location).length == 0
           x, y = lookup_val(locmap, location)
-          puts "Found #{key} - #{x},#{y}"
+          puts "Found #{key} - #{x},#{y}" unless known_keys[key]
           known_keys[key] = true
           locmap[key].first.x = x 
           locmap[key].first.y = y 
@@ -299,6 +317,10 @@ def solve_all_keys(filename)
       solved_any = true
       dups.each { |dup| reduce_dup(locmap, dup) }
     end
+
+    solved_any = true if enhance_offsets(locmap, known_keys)
+    solved_any = true if enhance_single_offsets(locmap)
+
     if !solved_any
       puts "--- UNSOLVED ---"
       i = 0
