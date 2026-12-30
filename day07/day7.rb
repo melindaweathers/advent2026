@@ -122,6 +122,13 @@ end
 def reduce_dup(locmap, dup)
   from, to = dup
   raise "missing from or to: from - #{from}, to - #{to}" if !from || !to
+
+  unless locmap[from].length > 0 && locmap[to].length > 0
+    puts "Must have already deleted #{from} or #{to}"
+    return
+  end
+
+
   puts "DUPLICATES! Replacing #{from} with #{to}"
   locmap.keys.each do |key|
     locmap[key] = locmap[key].map do |loc|
@@ -263,29 +270,60 @@ def enhance_single_offsets(locmap)
   found
 end
 
-def enhance_offsets(locmap, known_keys)
+def enhance_offsets(locmap)
   found = false
   # find multi-offsets
   # VG-offset JPQMP by -314,29
   # VG-offset JHVRTK by 131,-297
   locmap.each do |key, locations|
-    next if known_keys[key] || locations.count <= 1
+    next if already_found(key, locmap) || locations.count <= 1
     offsets = locations.select{|loc| loc.op == "offset" && !loc.x}
     offsets.combination(2).each do |l1, l2|
       next if l1.from_key == l2.from_key || l1.from_key == key || l2.from_key == key
       x = l2.offset_x - l1.offset_x
       y = l2.offset_y - l1.offset_y
-      offset = Location.new(key: l1.from_key, op: "offset", from_key: l2.from_key, offset_x: x, offset_y: y)
-      rev_offset = Location.new(key: l2.from_key, op: "offset", from_key: l1.from_key, offset_x: -1*x, offset_y: -1*y)
-      if !locmap[l1.from_key].include?(offset)
-        found = true
-        # puts "Adding offset: #{offset} for #{l1.from_key} based on #{l1} and #{l2}"
-        locmap[l1.from_key] << offset
-      end
-      if !locmap[l2.from_key].include?(rev_offset)
-        found = true
-        # puts "Adding offset: #{rev_offset} for #{l2.from_key} based on #{l1} and #{l2}"
-        locmap[l2.from_key] << rev_offset
+      found ||= try_adding(locmap, Location.new(key: l1.from_key, op: "offset", from_key: l2.from_key, offset_x: x, offset_y: y))
+      found ||= try_adding(locmap, Location.new(key: l2.from_key, op: "offset", from_key: l1.from_key, offset_x: -1*x, offset_y: -1*y))
+    end
+  end
+  found
+end
+
+def try_adding(locmap, loc)
+  found = false
+  if !locmap[loc.key].include?(loc)
+    found = true
+    locmap[loc.key] << loc
+  end
+  found
+end
+
+def scan_for_left_side_solves(locmap)
+  found = false
+  locmap.each do |key, locations|
+    leftx, lefty = already_found(key, locmap)
+    next unless leftx && lefty
+    locations.each do |loc|
+      unsolved = unsolved_keys(locmap, loc)
+      if unsolved.count == 1 && !already_found(unsolved.first, locmap)
+        unsolved_key = unsolved.first
+        # KGV based on KGWHTW is 290,9 from KGV
+        if loc.op == "offset"
+          found ||= try_adding(locmap, Location.new(key: unsolved_key, op: "offset", from_key: key, offset_x: -1*loc.offset_x, offset_y: -1*loc.offset_y))
+        # NCQPR based on BDRHS-between HFCVQ,NCQPR
+        # HFCVQ - BDRHS - NCQPR (unknown)
+        elsif loc.op == "between"
+          found ||= try_adding(locmap, Location.new(key: loc.from_key, op: "between_lower", from_key: loc.key, to_key: loc.to_key))
+          found ||= try_adding(locmap, Location.new(key: loc.to_key, op: "between_higher", from_key: loc.from_key, to_key: loc.key))
+        elsif loc.op == "between_lower"
+          found ||= try_adding(locmap, Location.new(key: loc.from_key, op: "between", from_key: loc.key, to_key: loc.to_key))
+          found ||= try_adding(locmap, Location.new(key: loc.to_key, op: "between_higher", from_key: loc.key, to_key: loc.from_key))
+        elsif loc.op == "between_higher"
+          found ||= try_adding(locmap, Location.new(key: loc.from_key, op: "between_lower", from_key: loc.to_key, to_key: loc.key))
+          found ||= try_adding(locmap, Location.new(key: loc.to_key, op: "between", from_key: loc.from_key, to_key: loc.key))
+        else
+          puts "Maybe we could solve this one -- #{unsolved.first} based on #{loc}"
+        end
       end
     end
   end
@@ -295,20 +333,19 @@ end
 def solve_all_keys(filename)
   locmap = parse_file(filename)
   enhance_map(locmap)
-  known_keys = {}
   loop do
     solved_any = false
     dups = []
     locmap.each do |key, locations|
-      next if known_keys[key]
+      next if already_found(key, locmap)
       locations.each do |location|
         if unsolved_keys(locmap, location).length == 0
           x, y = lookup_val(locmap, location)
-          puts "Found #{key} - #{x},#{y}" unless known_keys[key]
-          known_keys[key] = true
+          puts "Found #{key} - #{x},#{y}"
           locmap[key].first.x = x 
           locmap[key].first.y = y 
           solved_any = true
+          break
         end
       end
     end
@@ -318,22 +355,26 @@ def solve_all_keys(filename)
       dups.each { |dup| reduce_dup(locmap, dup) }
     end
 
-    solved_any = true if enhance_offsets(locmap, known_keys)
+    solved_any = true if enhance_offsets(locmap)
     solved_any = true if enhance_single_offsets(locmap)
+    solved_any = true if scan_for_left_side_solves(locmap)
 
     if !solved_any
       puts "--- UNSOLVED ---"
-      i = 0
+      unfound = 0
+      total = 0
       locmap.each do |key, locations|
-        next if known_keys[key] || locations.count <= 1
-        i += 1
+        next if locations.length == 0
+        total += 1
+        next if already_found(key, locmap) #|| locations.count <= 1
+        unfound += 1
         puts "UNSOLVED KEY: #{key}"
         locations.each do |location|
           puts location
         end
         # break if i > 10
       end
-      puts "Found #{known_keys.length} of #{locmap.length}"
+      puts "Found #{total - unfound} of #{total}"
       break
     end
   end
